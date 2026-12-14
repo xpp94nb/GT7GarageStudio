@@ -29,11 +29,23 @@ internal static class UiRegression
         try
         {
             Application.EnableVisualStyles(); Application.SetCompatibleTextRenderingDefault(false);
-            TestOffline(); TestCompactInteractions(); TestExposureStepper(); TestAttachedAndRestoreFailure(); TestExtraLightControls(); TestFrontFogShortcutIntegration(); TestLightEquipmentStates(); TestHudOverlayIndependence(); TestHandoffAbort(); TestF8Activation(); TestAdjustmentShortcuts();
+            TestCloseThenDispose(); TestOffline(); TestCompactInteractions(); TestExposureStepper(); TestAttachedAndRestoreFailure(); TestExtraLightControls(); TestFrontFogShortcutIntegration(); TestLightEquipmentStates(); TestHudOverlayIndependence(); TestHandoffAbort(); TestF8Activation(); TestAdjustmentShortcuts();
             Log("PASS all " + checks + " GUI assertions. No game or desktop input was accessed."); return 0;
         }
         catch(Exception error){Log("FAIL " + error);return 1;}
         finally{File.WriteAllLines(Path.Combine(Work,"ui-regression-results.txt"),Results.ToArray());}
+    }
+    private static void TestCloseThenDispose()
+    {
+        int cancelled=0;
+        using(SafeMainForm form=new SafeMainForm(false)) {
+            IntPtr window=form.Handle;
+            F<System.Threading.CancellationTokenSource>(form,"networkStop").Token.Register(delegate { ++cancelled; });
+            form.Close();
+            Check(form.IsDisposed && !form.FinishUpdate(),"window close finishes cleanup without a staged update");
+            // Main disposes again when it leaves the using block.
+        }
+        Check(cancelled==1,"close and dispose cancel network work exactly once");
     }
     private static void TestOffline()
     {

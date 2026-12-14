@@ -23,7 +23,15 @@ namespace GT7GarageStudio
             checkUpdate.Click+=delegate {
                 if(offered==null) CheckForUpdate(true); else DownloadUpdate();
             };
-            Disposed+=delegate { networkStop.Cancel();networkStop.Dispose(); };
+            Disposed+=StopUpdateChecks;
+        }
+        private void StopUpdateChecks(object sender,EventArgs args)
+        {
+            // Close() and the main using block can both raise Disposed.
+            // Detach before cancellation, including during a reentrant close.
+            Disposed-=StopUpdateChecks;
+            try { networkStop.Cancel(); }
+            finally { networkStop.Dispose(); }
         }
         private async void CheckForUpdate(bool manual)
         {
