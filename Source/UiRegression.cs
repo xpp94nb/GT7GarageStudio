@@ -43,6 +43,14 @@ internal static class UiRegression
             Check(F<StudioSession>(form,"session")==null,"offline constructor does not connect");
             Check(!form.Visible,"test form remains hidden");
             Check(!F<bool>(form,"watchGame") && F<Button>(form,"checkUpdate").Enabled,"offline test does not start game discovery or network checks");
+            MethodInfo setPad=typeof(SafeMainForm).GetMethod("SetControllerStatus",Private);
+            Label pad=F<Label>(form,"padStatus");
+            setPad.Invoke(form,new object[]{new ControllerInput {Connected=true,IsDualSense=true}});
+            Check(pad.Text=="DualSense 已连接" && F<StudioSession>(form,"session")==null,"native DualSense status visible before session");
+            setPad.Invoke(form,new object[]{new ControllerInput {Connected=true}});
+            Check(pad.Text=="XInput 手柄已连接","XInput status names the correct source");
+            setPad.Invoke(form,new object[]{new ControllerInput()});
+            Check(!pad.Text.Contains("已连接"),"disconnected status does not keep a stale controller");
             Check(form.Region!=null && !form.Region.IsVisible(0,0) && !form.Region.IsVisible(form.Width-1,0) &&
                   !form.Region.IsVisible(0,form.Height-1) && !form.Region.IsVisible(form.Width-1,form.Height-1) &&
                   form.Region.IsVisible(form.Width/2,form.Height/2),"all four screen corners are rounded and the center stays interactive");

@@ -33,7 +33,9 @@
 | = | 平滑展开或收回尾翼及联动部件，途中可反向 |
 | - | 隐藏或显示工具的按键提示 |
 
-手柄支持双摇杆移动和转向、扳机升降、肩键切镜。车辆实际配备决定灯光和活动部件的效果。已确认缺少的灯光会跳过，配备未知的档位保留供尝试。
+**手柄** 支持 DualSense 原生输入及 XInput。在“设置 → 运行状态”查看识别结果，游戏未启动时也能检查。DualSense 有输入时优先使用，避免映射到 XInput 后叠加移动。左摇杆平移，右摇杆转向，L2 / R2 升降，L1 / R1 切换镜头。USB 连接已用实物验证，蓝牙数据格式已做模拟测试。
+
+车辆实际配备决定灯光和活动部件的效果。已确认缺少的灯光会跳过，配备未知的档位保留供尝试。
 
 [查看灯光面板](docs/lights.png) · [查看键盘与手柄操作](docs/keys.png)
 
@@ -62,4 +64,4 @@
 
 编译产物为根目录的 `GT7GarageStudio.exe`。离线测试使用模拟场景、测试进程和隐藏窗口。按键暂停功能另需完整包中的配套 DLL。
 
-维护发行版时，同步修改 `Source/StudioUpdate.cs` 的程序集版本及 `validated-features.json` 的版本。在持有对应 Windows CNG 签名密钥的发布机上，构建完成后运行 `Source\sign-release.ps1`。将最终的 EXE、生成的 `GT7GarageStudio.update` 和完整 ZIP 一起发布到对应版本标签，例如 `v3.0.0`。签名后重新编译需要重新签名。
+维护发行版时，同步修改 `Source/StudioUpdate.cs` 的程序集版本及 `validated-features.json` 的版本。在持有对应 Windows CNG 签名密钥的发布机上，构建完成后运行 `Source\sign-release.ps1`。将最终的 EXE、生成的 `GT7GarageStudio.update` 和完整 ZIP 一起发布到对应版本标签，例如 `v3.0.1`。签名后重新编译需要重新签名。

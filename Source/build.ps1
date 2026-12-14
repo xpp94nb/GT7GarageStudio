@@ -13,7 +13,7 @@ if (!(Test-Path -LiteralPath $studioCompiler)) {
 }
 if ([IO.Path]::GetFileName($OutputName) -ne $OutputName -or [IO.Path]::GetExtension($OutputName) -ne '.exe') { throw 'OutputName must be an exe filename in the studio folder' }
 $studioOutput = Join-Path (Split-Path -Parent $studioFolder) $OutputName
-$studioSources = @('Backend.cs','LightCapabilities.cs','AeroPoseReader.cs','AeroController.cs','AeroPanel.cs','HudVisibilityController.cs','HudPanel.cs','HudShortcutHook.cs','StudioShortcutHook.cs','LightingShortcuts.cs','ActivationPanel.cs','ShortcutOverlay.cs','OverlayPresentationPolicy.cs','StudioSession.cs','ShotTimingController.cs','CameraController.cs','Math.cs','PadLease.cs','ControllerInput.cs','KeyRepeat.cs','AdjustmentShortcuts.cs','StudioUpdate.cs','UpdatePanel.cs','StudioControls.cs','CompactLayout.cs','SafeMainForm.cs','CameraPanel.cs','ShotTimingPanel.cs','Program.cs') | ForEach-Object { Join-Path $studioFolder $_ }
+$studioSources = @('Backend.cs','LightCapabilities.cs','AeroPoseReader.cs','AeroController.cs','AeroPanel.cs','HudVisibilityController.cs','HudPanel.cs','HudShortcutHook.cs','StudioShortcutHook.cs','LightingShortcuts.cs','ActivationPanel.cs','ShortcutOverlay.cs','OverlayPresentationPolicy.cs','StudioSession.cs','ShotTimingController.cs','CameraController.cs','Math.cs','PadLease.cs','ControllerInput.cs','DualSenseInput.cs','KeyRepeat.cs','AdjustmentShortcuts.cs','StudioUpdate.cs','UpdatePanel.cs','StudioControls.cs','CompactLayout.cs','SafeMainForm.cs','CameraPanel.cs','ShotTimingPanel.cs','Program.cs') | ForEach-Object { Join-Path $studioFolder $_ }
 & $studioCompiler /nologo /target:winexe /platform:x64 /unsafe+ /optimize+ /langversion:5 /codepage:65001 /reference:System.Drawing.dll /reference:System.Windows.Forms.dll /reference:System.Web.Extensions.dll "/resource:$(Split-Path -Parent $studioFolder)\validated-features.json,validated-features.json" "/win32icon:$studioFolder\Garage.ico" "/out:$studioOutput" @studioSources
 if ($LASTEXITCODE -ne 0) { throw 'GUI build failed' }
 if ($SelfTest) {
@@ -45,7 +45,7 @@ if ($SelfTest) {
     & $studioShotTest
     if ($LASTEXITCODE -ne 0) { throw 'Shot timing tests failed' }
     $studioControllerTest = Join-Path $studioTestFolder 'ControllerInputRegression.exe'
-    & $studioCompiler /nologo /target:exe /platform:x64 /optimize+ /langversion:5 /codepage:65001 "/out:$studioControllerTest" "$studioFolder\ControllerInput.cs" "$studioFolder\ControllerInputRegression.cs"
+    & $studioCompiler /nologo /target:exe /platform:x64 /optimize+ /langversion:5 /codepage:65001 "/out:$studioControllerTest" "$studioFolder\ControllerInput.cs" "$studioFolder\DualSenseInput.cs" "$studioFolder\ControllerInputRegression.cs"
     if ($LASTEXITCODE -ne 0) { throw 'Controller test build failed' }
     & $studioControllerTest
     if ($LASTEXITCODE -ne 0) { throw 'Controller tests failed' }

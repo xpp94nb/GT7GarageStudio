@@ -15,8 +15,12 @@ namespace GT7GarageStudio
         private double previousTime, nextStatus;
         private int ownPid;
         private ushort previousShoulders;
-        private bool controllerConnected, nativeSwitchInProgress, resumeAfterNativeSwitch;
-        private string inputStatus = "启用后检测游戏按键接口。";
+        private bool nativeSwitchInProgress, resumeAfterNativeSwitch;
+        private readonly DualSenseInput dualSense = new DualSenseInput();
+        private bool watchingControllers, rawInputReady;
+        private double nextIdleControllerCheck;
+        private string controllerStatus = "正在检测手柄…";
+        private string inputStatus = "";
         private readonly Button toggle = new StudioButton(), reset = new StudioButton();
         private readonly NumericUpDown speed = new StudioNumber(), fov = new StudioNumber();
         private readonly CheckBox pauseDriving = new StudioSwitch();
@@ -119,7 +123,43 @@ namespace GT7GarageStudio
             catch (Exception error) { inputStatus = "按键释放失败：" + error.Message + " 租期最多 1 秒后失效。"; }
             finally { padLease = null; RefreshPadStatus(); }
         }
-        private void RefreshPadStatus() { padStatus.Text = (controllerConnected ? "手柄已连接 · " : "手柄未连接 · ") + inputStatus; }
+        private void StartControllerWatch()
+        {
+            watchingControllers = true;
+            rawInputReady = dualSense.Start(Handle);
+            HandleCreated += delegate { rawInputReady = dualSense.Start(Handle); };
+        }
+        private ControllerInput PollController(double now)
+        {
+            if (!watchingControllers || closing) return new ControllerInput();
+            ControllerInput pad = dualSense.Read(now);
+            // Prefer the physical device so a mirrored XInput pad cannot add
+            // the same movement twice. Limit idle polling before garage entry.
+            if (!pad.Connected) {
+                if (session == null && now < nextIdleControllerCheck) return pad;
+                pad = ControllerInput.Read();
+                nextIdleControllerCheck = now + .25;
+            }
+            SetControllerStatus(pad);
+            return pad;
+        }
+        private void SetControllerStatus(ControllerInput pad)
+        {
+            string text = pad.IsDualSense ? "DualSense 已连接" : pad.Connected ? "XInput 手柄已连接" :
+                rawInputReady ? "未检测到手柄" : "未检测到 XInput，DualSense 读取不可用";
+            if (controllerStatus != text) {
+                controllerStatus = text;
+                // A held shoulder on attachment is not a new camera cut.
+                previousShoulders = pad.Shoulders;
+                RefreshPadStatus();
+            }
+        }
+        private void RefreshPadStatus()
+        {
+            string text = controllerStatus;
+            if (!String.IsNullOrEmpty(inputStatus)) text += " · " + inputStatus;
+            if (padStatus.Text != text) padStatus.Text = text;
+        }
         private void CancelControllerShotSwitch() { nativeSwitchInProgress = false; resumeAfterNativeSwitch = false; previousShoulders = 0; }
         private void BeginControllerShotSwitch()
         {
@@ -151,6 +191,7 @@ namespace GT7GarageStudio
             if (listener && studioShortcuts.ConsumePressed(StudioShortcutAction.Hints)) ToggleShortcutHints();
             if (ReleaseExitedGame()) { if (queuedActivation) ActivateFromF8(); return; }
             double now = clock.Elapsed.TotalSeconds;
+            ControllerInput pad = PollController(now);
             float delta = (float)Math.Max(0, Math.Min(.05, now - previousTime)); previousTime = now;
             bool f8 = Down(Keys.F8), home = Down(Keys.Home);
             // Observe our own F7 edge. No host shortcut is consumed
@@ -164,8 +205,6 @@ namespace GT7GarageStudio
             if (CheckGarageLifecycle(now)) return;
             uint frontPid; Native.GetWindowThreadProcessId(Native.GetForegroundWindow(), out frontPid);
             bool gameFront = frontPid == (uint)session.Pid, panelFront = frontPid == (uint)ownPid;
-            ControllerInput pad = ControllerInput.Read();
-            if (controllerConnected != pad.Connected) { controllerConnected = pad.Connected; RefreshPadStatus(); }
             bool shoulderPressed = gameFront && (pad.Shoulders & ~previousShoulders) != 0;
             previousShoulders = pad.Shoulders;
             if ((gameFront || panelFront) && hudPressed) { ToggleHud(); return; }

@@ -43,6 +43,7 @@ namespace GT7GarageStudio
             Shown += delegate
             {
                 StartStudioShortcuts();
+                StartControllerWatch();
                 if(watchGame) ProbeGame();
                 CheckForUpdate(false);
             };
@@ -151,7 +152,7 @@ namespace GT7GarageStudio
                         head.SelectedIndex=turn.SelectedIndex=rankLight.SelectedIndex=0;
                         frontFog.Checked=rearFog.Checked=brakeLight.Checked=reverseLight.Checked=flashLight.Checked=specialLight.Checked=false;
                         lampNote.Text="可用灯光取决于当前车型";
-                        padStatus.Text="启用相机后检测手柄与输入状态";
+                        inputStatus=""; RefreshPadStatus();
                         cameraStatus.Text="相机未启用";
                     } finally { updating=false; }
                 }

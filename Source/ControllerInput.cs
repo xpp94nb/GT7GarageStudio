@@ -7,7 +7,7 @@ namespace GT7GarageStudio
     // the game's neutral-input lease; a disconnected/unavailable pad is neutral.
     internal struct ControllerInput
     {
-        internal bool Connected;
+        internal bool Connected, IsDualSense;
         internal ushort Shoulders;
         internal float MoveX, MoveY, LookX, LookY, Vertical;
         private static bool unavailable;

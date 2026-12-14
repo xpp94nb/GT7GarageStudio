@@ -50,6 +50,8 @@ namespace GT7GarageStudio
         }
         protected override void WndProc(ref Message m)
         {
+            if(watchingControllers && (m.Msg==DualSenseInput.InputMessage || m.Msg==DualSenseInput.DeviceChange))
+                dualSense.OnMessage(m.Msg,m.WParam,m.LParam,clock.Elapsed.TotalSeconds);
             const int HitTest=0x84, Client=1, Caption=2, CaptionDoubleClick=0xA3;
             if(m.Msg==CaptionDoubleClick && m.WParam.ToInt32()==Caption) return;
             base.WndProc(ref m);
@@ -177,7 +179,7 @@ namespace GT7GarageStudio
             hintsSwitch.CheckedChanged+=delegate { if(hintsSwitch.Checked!=shortcutHintsVisible) ToggleShortcutHints(); };
             Put(p,hintsSwitch,0,175,368,33);
             Section(p,"运行状态",211,22);
-            Note(p,padStatus,"启用相机后检测手柄与输入状态",7,236,354,28);
+            Note(p,padStatus,"正在检测手柄…",7,236,354,28);
             Note(p,cameraStatus,"相机未启用\nF8 开启镜头延时，并设 FOV 50。",7,264,354,52);
         }
         private void ConnectionIndicator()
