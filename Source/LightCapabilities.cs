@@ -84,24 +84,24 @@ namespace GT7GarageStudio
         // (C96010). CarImpl+2220/+20 is deliberately not interpreted as a code.
         private static VehicleIdentity ReadVehicle(ProcessMemory memory, Bindings binding)
         {
-            if (memory.U64(binding.Component) != memory.Base + 0x5414A70 ||
+            if (memory.U64(binding.Component) != memory.Base + memory.Layout.CarComponent ||
                 memory.U64(binding.Component + 8) != binding.Owner ||
                 memory.U64(binding.Component + 0x20) != binding.Car ||
                 memory.U64(binding.Owner + 0x48) != binding.Stage ||
-                memory.U64(binding.Stage) != memory.Base + 0x5419688 ||
+                memory.U64(binding.Stage) != memory.Base + memory.Layout.Stage ||
                 memory.U64(binding.Stage + 8) != binding.Impl)
                 throw new IOException("当前车辆已改变。");
             VehicleIdentity result = new VehicleIdentity();
             result.Stub = Pointer(memory.U64(binding.Impl + 0x4B8));
-            if (memory.U64(result.Stub) != memory.Base + 0x541C458 ||
-                memory.U64(memory.Base + 0x541C458 + 0xF0) != memory.Base + 0x21A8CE0)
+            if (memory.U64(result.Stub) != memory.Base + memory.Layout.VehicleBuffer ||
+                memory.U64(memory.Base + memory.Layout.VehicleBuffer + 0xF0) != memory.Base + memory.Layout.BufferReader)
                 throw new IOException("车辆参数接口尚未识别。");
-            result.Index = unchecked((int)memory.U32(binding.Car + 0x6D54));
+            result.Index = unchecked((int)memory.U32(binding.Car + memory.Layout.VehicleIndex));
             if (result.Index < 0 || result.Index > 23) throw new IOException("车辆参数索引尚未就绪。");
             result.Buffer = Pointer(memory.U64(result.Stub + 8));
             result.Vehicle = Pointer(memory.U64(result.Buffer + (ulong)result.Index * 0x6C0 + 0x648));
-            if (memory.U64(result.Vehicle) != memory.Base + 0x544D510 ||
-                memory.U64(memory.Base + 0x544D510 + 0x540) != memory.Base + 0x5DE4F0)
+            if (memory.U64(result.Vehicle) != memory.Base + memory.Layout.CarObject ||
+                memory.U64(memory.Base + memory.Layout.CarObject + 0x540) != memory.Base + memory.Layout.ObjectReader)
                 throw new IOException("当前车型参数类型尚未识别。");
             result.Parameter = Pointer(memory.U64(result.Vehicle + 0x10));
             result.Header = Pointer(memory.U64(result.Parameter));
@@ -113,18 +113,18 @@ namespace GT7GarageStudio
         // The handle must be loaded before its sorted raw-row cache is used.
         private static CacheIdentity ReadCache(ProcessMemory memory)
         {
-            if (memory.U8(memory.Base + 0x63CABD0) != 1)
+            if (memory.U8(memory.Base + memory.Layout.CatalogReady) != 1)
                 throw new IOException("车型数据库尚未初始化。");
             CacheIdentity result = new CacheIdentity();
-            result.Provider = Pointer(memory.U64(memory.Base + 0x63CABB8));
-            if (memory.U64(result.Provider + 0x10) != memory.Base + 0x23F9040)
+            result.Provider = Pointer(memory.U64(memory.Base + memory.Layout.CatalogProvider));
+            if (memory.U64(result.Provider + 0x10) != memory.Base + memory.Layout.CatalogReader)
                 throw new IOException("车型数据库提供程序尚未识别。");
-            result.Descriptors = Pointer(memory.U64(memory.Base + 0x63CABC0));
+            result.Descriptors = Pointer(memory.U64(memory.Base + memory.Layout.CatalogDescriptors));
             result.Handle = Pointer(memory.U64(result.Descriptors + 0x122 * 0x20 + 8));
             result.Data = Pointer(memory.U64(result.Handle));
             result.Control = memory.U64(result.Handle + 8);
-            result.Begin = Pointer(memory.U64(memory.Base + 0x63CBFA8));
-            result.End = memory.U64(memory.Base + 0x63CBFB0);
+            result.Begin = Pointer(memory.U64(memory.Base + memory.Layout.CatalogBegin));
+            result.End = memory.U64(memory.Base + memory.Layout.CatalogEnd);
             if (result.End <= result.Begin || result.End > 0x00007FFFFFFFFFFFUL ||
                 (result.End - result.Begin) % 0x10 != 0 || (result.End - result.Begin) / 0x10 > 65536)
                 throw new IOException("车型数据库缓存尚未就绪。");

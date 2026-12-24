@@ -17,11 +17,12 @@ namespace GT7Freecam
         // executable admission is based on PE shape plus native live guards.
         public const string ExpectedSha256 = "64b242a33f3b03ce22132ac29952ce83fa25c19c6d6679ec55c940480b46dc99";
         private const ulong ImageBase = 0x140000000UL;
-        private const ulong CameraVtable = ImageBase + 0x54141e0UL;
-        private const ulong CameraSecondaryVtable = ImageBase + 0x5414290UL;
-        private const ulong CameraTertiaryVtable = ImageBase + 0x5414310UL;
-        private const ulong CarComponentVtable = ImageBase + 0x5414a70UL;
-        private const ulong StageVtable = ImageBase + 0x5419688UL;
+        private readonly GarageLayout layout;
+        private ulong CameraVtable { get { return ImageBase + layout.Camera; } }
+        private ulong CameraSecondaryVtable { get { return ImageBase + layout.CameraSecondary; } }
+        private ulong CameraTertiaryVtable { get { return ImageBase + layout.CameraTertiary; } }
+        private ulong CarComponentVtable { get { return ImageBase + layout.CarComponent; } }
+        private ulong StageVtable { get { return ImageBase + layout.Stage; } }
         private const int PrimaryTableBytes = 0xb0, SecondaryTableBytes = 0x80;
         private const int PrimaryStubOffset = 0x400, ProjectionStubOffset = 0x600, SecondaryStubOffset = 0x800;
         private const int ControlOffset = 0x1000, Slot0Offset = 0x2000, Slot1Offset = 0x2200, SequenceOffset = 0x100;
@@ -134,7 +135,7 @@ namespace GT7Freecam
             Pid = process.Id;
             reader = Native.OpenProcess(0x100410, false, Pid);
             Check(reader != IntPtr.Zero, "读取游戏进程");
-            try { path = ReadProcessPath(reader); sha256 = ReadVerifiedSha256(path); creationTime = ReadCreationTime(reader); VerifyOriginalTables(); }
+            try { path = ReadProcessPath(reader); sha256 = ReadVerifiedSha256(path); creationTime = ReadCreationTime(reader); layout = GarageLayout.Detect(ImageBase, ReadU64); }
             catch { Native.CloseHandle(reader); reader = IntPtr.Zero; throw; }
         }
 
@@ -212,9 +213,9 @@ namespace GT7Freecam
                 PutU64(code, 0x110 + 0x68, remoteBase + PrimaryStubOffset);
                 PutU64(code, 0x210 + 0x10, remoteBase + ProjectionStubOffset);
                 PutU64(code, 0x210 + 0x18, remoteBase + SecondaryStubOffset);
-                AddCode(code, PrimaryStubOffset, BuildForwarder(remoteBase + ControlOffset, ImageBase + 0x20b0080UL, 0));
-                AddCode(code, ProjectionStubOffset, BuildForwarder(remoteBase + ControlOffset, ImageBase + 0x27782e0UL, 0x20));
-                AddCode(code, SecondaryStubOffset, BuildForwarder(remoteBase + ControlOffset, ImageBase + 0x20b02e0UL, 0x20));
+                AddCode(code, PrimaryStubOffset, BuildForwarder(remoteBase + ControlOffset, ImageBase + layout.View, 0));
+                AddCode(code, ProjectionStubOffset, BuildForwarder(remoteBase + ControlOffset, ImageBase + layout.Projection, 0x20));
+                AddCode(code, SecondaryStubOffset, BuildForwarder(remoteBase + ControlOffset, ImageBase + layout.SecondaryView, 0x20));
                 Write(remoteBase, code);
                 // The two native view getters consult only +D40 and +F10..F4F
                 // through syntheticCamera+88. Freeze that private parent-frame
@@ -491,12 +492,6 @@ namespace GT7Freecam
             return hits;
         }
 
-        private void VerifyOriginalTables()
-        {
-            if (ReadU64(CameraVtable - 16) != 0 || ReadU64(CameraSecondaryVtable - 16) != unchecked((ulong)-32L) ||
-                ReadU64(CameraVtable + 0x68) != ImageBase + 0x20b0080UL || ReadU64(CameraSecondaryVtable + 0x10) != ImageBase + 0x27782e0UL || ReadU64(CameraSecondaryVtable + 0x18) != ImageBase + 0x20b02e0UL)
-                throw new InvalidOperationException("GT7 车库摄像机函数签名不匹配。");
-        }
         private void EnsureWriter()
         {
             if (writer != IntPtr.Zero) return;
@@ -547,13 +542,16 @@ namespace GT7Freecam
             using (FileStream stream = File.OpenRead(journalFile)) record = (CameraJournal)new XmlSerializer(typeof(CameraJournal)).Deserialize(stream);
             NormalizeGamePath(record.Path);
             if (record.Schema != 2 || record.Kind != "GT7GarageCamera" || !ValidSha256(record.Sha256) ||
-                record.OriginalVtable != CameraVtable || record.OriginalSecondaryVtable != CameraSecondaryVtable || record.CloneVtable != record.RemoteBase + 0x110 ||
+                (!new GarageLayout(false).SameTables(ImageBase,record.OriginalVtable,record.OriginalSecondaryVtable) &&
+                 !new GarageLayout(true).SameTables(ImageBase,record.OriginalVtable,record.OriginalSecondaryVtable)) || record.CloneVtable != record.RemoteBase + 0x110 ||
                 record.CloneSecondaryVtable != record.RemoteBase + 0x210 || (record.Source & 7) != 0) throw new InvalidOperationException("车库恢复记录校验失败。");
             Process process; try { process = Process.GetProcessById(record.Pid); } catch (ArgumentException) { return "游戏已退出，无需恢复。"; }
             CameraController controller; using (process) controller = new CameraController(process);
             using (controller)
             {
                 ValidateRecoveryIdentity(record, controller.path, controller.creationTime, controller.sha256);
+                if (!controller.layout.SameTables(ImageBase,record.OriginalVtable,record.OriginalSecondaryVtable))
+                    throw new InvalidOperationException("恢复记录与当前车库相机接口不一致。");
                 bool primaryOwned = controller.IsPointer(record.Source, record.CloneVtable), secondaryOwned = controller.IsPointer(record.Source + 0x20, record.CloneSecondaryVtable);
                 if (!primaryOwned && !secondaryOwned) return "车库摄像机已还原或场景已释放，未写入任何内存。";
                 controller.source = record.Source; controller.remoteBase = record.RemoteBase; controller.cloneVtable = record.CloneVtable; controller.cloneSecondaryVtable = record.CloneSecondaryVtable;
@@ -564,12 +562,12 @@ namespace GT7Freecam
                 // Leave enabled=false here: Dispose must not touch an interface whose table failed validation.
                 if (secondaryOwned)
                 {
-                    try { controller.CheckClonedTable(record, false); controller.RestorePointer(record.Source + 0x20, record.CloneSecondaryVtable, CameraSecondaryVtable); }
+                    try { controller.CheckClonedTable(record, false); controller.RestorePointer(record.Source + 0x20, record.CloneSecondaryVtable, controller.CameraSecondaryVtable); }
                     catch (Exception error) { firstError = error; }
                 }
                 if (primaryOwned)
                 {
-                    try { controller.CheckClonedTable(record, true); controller.RestorePointer(record.Source, record.CloneVtable, CameraVtable); }
+                    try { controller.CheckClonedTable(record, true); controller.RestorePointer(record.Source, record.CloneVtable, controller.CameraVtable); }
                     catch (Exception error) { if (firstError == null) firstError = error; }
                 }
                 controller.RecordState(firstError == null ? "restored-or-scene-released" : "recovery-required");

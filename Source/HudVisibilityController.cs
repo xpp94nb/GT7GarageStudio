@@ -86,14 +86,14 @@ namespace GT7GarageStudio
         }
         private Owner ReadOwner()
         {
-            ulong manager = memory.U64(memory.Base + 0x62F7970);
-            if (!Pointer(manager) || memory.U64(manager) != memory.Base + 0x534C0B0)
+            ulong manager = memory.U64(memory.Base + memory.Layout.MenuInstance);
+            if (!Pointer(manager) || memory.U64(manager) != memory.Base + memory.Layout.MenuManager)
                 throw new InvalidOperationException("游戏界面管理器校验失败。");
             ulong update = memory.U64(manager + 0xA8);
             if (!Pointer(update)) throw new InvalidOperationException("游戏界面上下文无效。");
             byte[] data = memory.Read(update, 0x6DC);
             uint count = D(data, 0x6D8);
-            if (Q(data, 0) != memory.Base + 0x5358BE8 || Q(data, 0x20) != manager || count < 1 || count > 6)
+            if (Q(data, 0) != memory.Base + memory.Layout.MenuUpdate || Q(data, 0x20) != manager || count < 1 || count > 6)
                 throw new InvalidOperationException("游戏界面上下文归属校验失败。");
             ulong[] contexts = new ulong[count];
             for (int i = 0; i < contexts.Length; ++i)
@@ -101,7 +101,7 @@ namespace GT7GarageStudio
                 contexts[i] = Q(data, 0x6A8 + i * 8);
                 if (!Pointer(contexts[i])) throw new InvalidOperationException("游戏界面绘制上下文无效。");
                 byte[] context = memory.Read(contexts[i], 0x58);
-                if (Q(context, 0) != memory.Base + 0x5388740 || Q(context, 0x20) != update || D(context, 0x50) != i)
+                if (Q(context, 0) != memory.Base + memory.Layout.RenderContext || Q(context, 0x20) != update || D(context, 0x50) != i)
                     throw new InvalidOperationException("游戏界面绘制上下文归属已改变。");
             }
             return new Owner { Manager = manager, Update = update, Contexts = contexts };
@@ -151,7 +151,7 @@ namespace GT7GarageStudio
             }
             Root root = new Root { Index = index, Cursor = cursor };
             root.Widget = Walk(tree, address, root, null, 0);
-            if (root.Widget.Vtable != memory.Base + 0x53509B0)
+            if (root.Widget.Vtable != memory.Base + memory.Layout.RootWindow)
                 throw new InvalidOperationException("游戏界面根节点类型尚未验证。");
             tree.Roots.Add(root);
         }
@@ -161,12 +161,12 @@ namespace GT7GarageStudio
                 throw new InvalidOperationException("游戏界面组件树重复或超过验证范围。");
             byte[] data = memory.Read(address, 0x180);
             ulong vtable = Q(data, 0);
-            if (vtable < memory.Base || !KnownWidget(vtable - memory.Base) || Q(data, 0x80) != tree.Owner.Contexts[root.Index])
+            if (vtable < memory.Base || !KnownWidget(memory.Layout.WidgetId(vtable - memory.Base)) || Q(data, memory.Layout.WidgetContext) != tree.Owner.Contexts[root.Index])
                 throw new InvalidOperationException("遇到尚未验证的游戏界面组件，已停止隐藏。");
             Widget item = new Widget { Address = address, Vtable = vtable, Instance = Q(data, 0x20), Name = Q(data, 0x28),
-                Project = Q(data, 0x30), Context = Q(data, 0x80), ParentList = Q(data, 0xA0), Parent = Q(data, 0xA8),
-                Previous = Q(data, 0xB0), Next = Q(data, 0xB8), ChildList = Q(data, 0x178), Root = root, Ancestor = parent,
-                HasScene = vtable == memory.Base + 0x512B468 };
+                Project = Q(data, memory.Layout.WidgetProject), Context = Q(data, memory.Layout.WidgetContext), ParentList = Q(data, memory.Layout.WidgetList), Parent = Q(data, memory.Layout.WidgetParent),
+                Previous = Q(data, memory.Layout.WidgetPrevious), Next = Q(data, memory.Layout.WidgetNext), ChildList = Q(data, memory.Layout.WidgetChildren), Root = root, Ancestor = parent,
+                HasScene = vtable == memory.Base + memory.Layout.SceneFace };
             if (parent != null && (item.Parent != parent.Address || item.ParentList != parent.ChildList))
                 throw new InvalidOperationException("游戏界面父子组件归属不匹配。");
             if (item.HasScene) ++tree.SceneCount;
@@ -177,9 +177,9 @@ namespace GT7GarageStudio
                 byte[] header = memory.Read(item.ChildList, 0x20);
                 if (Q(header, 8) != address) throw new InvalidOperationException("游戏界面子节点列表归属不匹配。");
                 item.First = Q(header, 0x10); item.Last = Q(header, 0x18);
-                if (Q(header, 0) == memory.Base + 0x537A9B8 && vtable == memory.Base + 0x537A3C8)
+                if (Q(header, 0) == memory.Base + memory.Layout.PieSeries && vtable == memory.Base + memory.Layout.PieChart)
                     return item; // PieSeries derives mNode, not mWidget.
-                if (Q(header, 0) != memory.Base + 0x5348538)
+                if (Q(header, 0) != memory.Base + memory.Layout.ChildList)
                     throw new InvalidOperationException("游戏界面子节点列表类型尚未验证。");
                 ulong child = item.First, previous = 0;
                 while (child != 0)
@@ -201,7 +201,7 @@ namespace GT7GarageStudio
             // in native context scheduling. Never hide any root or container.
             if (item.Children.Count == 0 && !item.HasScene)
             {
-                switch (item.Vtable - memory.Base)
+                switch (memory.Layout.WidgetId(item.Vtable - memory.Base))
                 {
                     case 0x5346ED8: // mColorFace
                     case 0x534A2D0: // mImageFace
@@ -231,7 +231,7 @@ namespace GT7GarageStudio
         {
             ulong context = owner.Contexts[root.Index]; byte[] data;
             if (!validation.Contexts.TryGetValue(context, out data)) validation.Contexts.Add(context, data = memory.Read(context, 0x710));
-            if (Q(data, 0) != memory.Base + 0x5388740 || Q(data, 0x20) != owner.Update || D(data, 0x50) != root.Index) return false;
+            if (Q(data, 0) != memory.Base + memory.Layout.RenderContext || Q(data, 0x20) != owner.Update || D(data, 0x50) != root.Index) return false;
             if (root.Cursor) return Q(data, 0x708) == root.Widget.Address;
             ulong begin = Q(data, 0x200), end = Q(data, 0x208);
             if (end < begin || (end - begin) % 8 != 0 || end - begin > 512 || (begin != end && !Pointer(begin))) return false;
@@ -247,18 +247,18 @@ namespace GT7GarageStudio
             {
                 byte[] data = Cached(validation, at.Address);
                 if (Q(data, 0) != at.Vtable || Q(data, 0x20) != at.Instance || Q(data, 0x28) != at.Name ||
-                    Q(data, 0x30) != at.Project || Q(data, 0x80) != at.Context ||
-                    Q(data, 0xA0) != at.ParentList || Q(data, 0xA8) != at.Parent) return false;
+                    Q(data, memory.Layout.WidgetProject) != at.Project || Q(data, memory.Layout.WidgetContext) != at.Context ||
+                    Q(data, memory.Layout.WidgetList) != at.ParentList || Q(data, memory.Layout.WidgetParent) != at.Parent) return false;
                 if (at.Ancestor != null)
                 {
                     byte[] parent = Cached(validation, at.Parent), list;
-                    if (Q(parent, 0x178) != at.ParentList || !Pointer(at.ParentList)) return false;
+                    if (Q(parent, memory.Layout.WidgetChildren) != at.ParentList || !Pointer(at.ParentList)) return false;
                     if (!validation.Lists.TryGetValue(at.ParentList, out list))
                         validation.Lists.Add(at.ParentList, list = memory.Read(at.ParentList, 0x20));
-                    if (Q(list, 0) != memory.Base + 0x5348538 || Q(list, 8) != at.Parent) return false;
-                    ulong previous = Q(data, 0xB0), next = Q(data, 0xB8);
-                    if (previous == 0 ? Q(list, 0x10) != at.Address : !Pointer(previous) || Q(Cached(validation, previous), 0xB8) != at.Address) return false;
-                    if (next == 0 ? Q(list, 0x18) != at.Address : !Pointer(next) || Q(Cached(validation, next), 0xB0) != at.Address) return false;
+                    if (Q(list, 0) != memory.Base + memory.Layout.ChildList || Q(list, 8) != at.Parent) return false;
+                    ulong previous = Q(data, memory.Layout.WidgetPrevious), next = Q(data, memory.Layout.WidgetNext);
+                    if (previous == 0 ? Q(list, 0x10) != at.Address : !Pointer(previous) || Q(Cached(validation, previous), memory.Layout.WidgetNext) != at.Address) return false;
+                    if (next == 0 ? Q(list, 0x18) != at.Address : !Pointer(next) || Q(Cached(validation, next), memory.Layout.WidgetPrevious) != at.Address) return false;
                 }
             }
             return true;
@@ -267,14 +267,14 @@ namespace GT7GarageStudio
         {
             // Bit30 is byte+24F bit6. Keep the actual write one byte wide so
             // the adjacent style bytes are never included in our write range.
-            byte current = memory.U8(widget.Address + 0x24F);
+            byte current = memory.U8(widget.Address + memory.Layout.VisibilityFlags + 3);
             byte updated = (byte)((uint)(current & 0xBF) | ((bits >> 24) & 0x40U));
-            if (current != updated) memory.Write(widget.Address + 0x24F, new byte[] { updated });
+            if (current != updated) memory.Write(widget.Address + memory.Layout.VisibilityFlags + 3, new byte[] { updated });
         }
         private bool TargetTopologyChanged(Widget widget, Validation validation)
         {
             byte[] data = Cached(validation, widget.Address);
-            if (Q(data, 0x178) != widget.ChildList) return true;
+            if (Q(data, memory.Layout.WidgetChildren) != widget.ChildList) return true;
             if (widget.ChildList == 0) return false;
             byte[] header = memory.Read(widget.ChildList, 0x20);
             return Q(header, 8) != widget.Address || Q(header, 0x10) != widget.First || Q(header, 0x18) != widget.Last;
@@ -303,7 +303,7 @@ namespace GT7GarageStudio
                 else
                 {
                     if (!WidgetPresent(target, validation)) throw new InvalidOperationException("隐藏前游戏界面组件归属已改变。");
-                    changes.Add(new Change { Widget = target, Original = (uint)(memory.U8(target.Address + 0x24F) & 0x40) << 24 });
+                    changes.Add(new Change { Widget = target, Original = (uint)(memory.U8(target.Address + memory.Layout.VisibilityFlags + 3) & 0x40) << 24 });
                 }
             }
             nextDiscovery = clock() + .5;

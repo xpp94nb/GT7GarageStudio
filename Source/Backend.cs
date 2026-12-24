@@ -101,6 +101,7 @@ namespace GT7GarageStudio
         internal readonly ulong Base;
         internal readonly string ImagePath;
         internal readonly string ActualHash;
+        internal readonly GT7Freecam.GarageLayout Layout;
         internal int WriteCount { get; private set; }
         internal int ReadAttempts { get; private set; }
         internal int WriteAttempts { get; private set; }
@@ -126,12 +127,13 @@ namespace GT7GarageStudio
             handle = new SafeFileHandle(native, true);
             try
             {
+                Layout=GT7Freecam.GarageLayout.Detect(Base,U64);
                 // Compare this executable with its loaded exposure entry.
                 // This is an image-consistency check, not a version allowlist
                 // or a claim that every newer native ABI has been verified.
                 byte[] disk = new byte[48];
-                using (FileStream file = File.OpenRead(ImagePath)) { file.Position = 0xAAF490; if (file.Read(disk, 0, disk.Length) != disk.Length) throw new IOException("当前 GT7 曝光接口数据不完整。"); }
-                if (!Read(Base + 0xAAF490, 48).SequenceEqual(disk)) throw new InvalidOperationException("GT7 内存中的曝光接口签名不匹配。");
+                using (FileStream file = File.OpenRead(ImagePath)) { file.Position = (long)Layout.ExposureEntry; if (file.Read(disk, 0, disk.Length) != disk.Length) throw new IOException("当前 GT7 曝光接口数据不完整。"); }
+                if (!Read(Base + Layout.ExposureEntry, 48).SequenceEqual(disk)) throw new InvalidOperationException("GT7 内存中的曝光接口签名不匹配。");
             }
             catch { Dispose(); throw; }
         }
@@ -267,23 +269,23 @@ namespace GT7GarageStudio
             ulong input = P(memory, binding.Impl + 0xCD8);
             Require(input >= 0x10028);
             result.faceImpl = input - 0x28;
-            Require(memory.U64(result.faceImpl) == memory.Base + 0x512B430);
+            Require(memory.U64(result.faceImpl) == memory.Base + memory.Layout.FaceImpl);
             result.stageManager = P(memory, binding.Impl + 0xFF0);
-            Require(memory.U64(result.stageManager) == memory.Base + 0x5412908 && memory.U64(result.faceImpl + 0x10) == result.stageManager);
+            Require(memory.U64(result.stageManager) == memory.Base + memory.Layout.StageManager && memory.U64(result.faceImpl + 0x10) == result.stageManager);
             RequireActive(memory.U8(result.stageManager + 0xC31) != 0);
             result.face = P(memory, result.faceImpl + 0x288);
             result.root = P(memory, result.faceImpl + 0x280);
-            Require(memory.U64(result.face) == memory.Base + 0x512B468 &&
-                memory.U64(result.face + 0x4F0) == result.faceImpl && memory.U64(result.root) == memory.Base + 0x53509B0);
+            Require(memory.U64(result.face) == memory.Base + memory.Layout.SceneFace &&
+                memory.U64(result.face + memory.Layout.SceneLink) == result.faceImpl && memory.U64(result.root) == memory.Base + memory.Layout.RootWindow);
             result.faceId = memory.U64(result.face + 0x20); result.rootId = memory.U64(result.root + 0x20);
-            result.project = P(memory, result.face + 0x30);
-            result.context = P(memory, result.face + 0x80);
-            Require(memory.U64(result.context) == memory.Base + 0x5388740);
+            result.project = P(memory, result.face + (ulong)memory.Layout.WidgetProject);
+            result.context = P(memory, result.face + (ulong)memory.Layout.WidgetContext);
+            Require(memory.U64(result.context) == memory.Base + memory.Layout.RenderContext);
             RequireActive(memory.U8(result.context + 0x366) != 0);
             result.update = P(memory, result.context + 0x20);
-            result.manager = P(memory, memory.Base + 0x62F7970);
-            Require(memory.U64(result.manager) == memory.Base + 0x534C0B0 &&
-                memory.U64(result.manager + 0xA8) == result.update && memory.U64(result.update) == memory.Base + 0x5358BE8 &&
+            result.manager = P(memory, memory.Base + memory.Layout.MenuInstance);
+            Require(memory.U64(result.manager) == memory.Base + memory.Layout.MenuManager &&
+                memory.U64(result.manager + 0xA8) == result.update && memory.U64(result.update) == memory.Base + memory.Layout.MenuUpdate &&
                 memory.U64(result.update + 0x20) == result.manager);
             uint count = memory.U32(result.update + 0x6D8), index = memory.U32(result.context + 0x50);
             Require(count >= 1 && count <= 6 && index < count && memory.U64(result.update + 0x6A8 + index * 8) == result.context);
@@ -301,7 +303,7 @@ namespace GT7GarageStudio
             int matches = 0;
             for (ulong at = begin; at < end; at += 0x48)
                 if (memory.U64(at) == binding.Stage) ++matches;
-            Require(matches <= 1 && memory.U64(binding.Stage) == memory.Base + 0x5419688 && memory.U64(binding.Stage + 8) == binding.Impl);
+            Require(matches <= 1 && memory.U64(binding.Stage) == memory.Base + memory.Layout.Stage && memory.U64(binding.Stage + 8) == binding.Impl);
             RequireActive(matches == 1);
 
             HashSet<ulong> seen = new HashSet<ulong>();
@@ -310,20 +312,27 @@ namespace GT7GarageStudio
             {
                 Require(Pointer(widget) && seen.Count < 128 && seen.Add(widget));
                 ulong table = memory.U64(widget);
-                Require(table >= memory.Base && WidgetType(table - memory.Base) &&
-                    memory.U64(widget + 0x80) == result.context && memory.U64(widget + 0x30) == result.project);
-                RequireActive((memory.U32(widget + 0x24C) & 0x40000000) != 0);
-                ulong parent = memory.U64(widget + 0xA8);
-                if (parent == 0) { Require(widget == result.root); break; }
+                Require(table >= memory.Base && WidgetType(memory.Layout.WidgetId(table - memory.Base)) &&
+                    memory.U64(widget + (ulong)memory.Layout.WidgetContext) == result.context && memory.U64(widget + (ulong)memory.Layout.WidgetProject) == result.project);
+                RequireActive((memory.U32(widget + memory.Layout.VisibilityFlags) & 0x40000000) != 0);
+                ulong parent = memory.U64(widget + (ulong)memory.Layout.WidgetParent);
+                if (parent == 0) { Require(!memory.Layout.Is20 && widget == result.root); break; }
                 Require(Pointer(parent));
-                ulong list = P(memory, widget + 0xA0);
-                Require(memory.U64(parent + 0x178) == list && memory.U64(list) == memory.Base + 0x5348538 && memory.U64(list + 8) == parent);
-                ulong previous = memory.U64(widget + 0xB0), next = memory.U64(widget + 0xB8);
-                Require(previous == 0 ? memory.U64(list + 0x10) == widget : Pointer(previous) && memory.U64(previous + 0xB8) == widget);
-                Require(next == 0 ? memory.U64(list + 0x18) == widget : Pointer(next) && memory.U64(next + 0xB0) == widget);
+                ulong list = P(memory, widget + (ulong)memory.Layout.WidgetList);
+                Require(memory.U64(parent + (ulong)memory.Layout.WidgetChildren) == list && memory.U64(list) == memory.Base + memory.Layout.ChildList && memory.U64(list + 8) == parent);
+                ulong previous = memory.U64(widget + (ulong)memory.Layout.WidgetPrevious), next = memory.U64(widget + (ulong)memory.Layout.WidgetNext);
+                Require(previous == 0 ? memory.U64(list + 0x10) == widget : Pointer(previous) && memory.U64(previous + (ulong)memory.Layout.WidgetNext) == widget);
+                Require(next == 0 ? memory.U64(list + 0x18) == widget : Pointer(next) && memory.U64(next + (ulong)memory.Layout.WidgetPrevious) == widget);
+                // 2.0 links an active root into the owning project. The
+                // project is not itself a visible widget in this context.
+                if (widget == result.root && memory.Layout.Is20)
+                {
+                    Require(parent == result.project && memory.U64(parent) == memory.Base + GT7Freecam.GarageLayout.Project20);
+                    break;
+                }
                 widget = parent;
             }
-            Require(memory.U64(memory.Base + 0x62F7970) == result.manager && memory.U64(result.manager + 0xA8) == result.update &&
+            Require(memory.U64(memory.Base + memory.Layout.MenuInstance) == result.manager && memory.U64(result.manager + 0xA8) == result.update &&
                 memory.U64(binding.Impl + 0xCD8) == result.faceImpl + 0x28 && memory.U64(binding.Impl + 0xFF0) == result.stageManager &&
                 memory.U64(result.face + 0x20) == result.faceId && memory.U64(result.root + 0x20) == result.rootId);
             return result;
@@ -356,8 +365,8 @@ namespace GT7GarageStudio
             // readiness. Only an explicit replacement of the captured object
             // instance makes its old scene mutations obsolete. RPM failures
             // propagate so they cannot be mistaken for a replaced instance.
-            return memory.U64(face) == memory.Base + 0x512B468 && memory.U64(face + 0x20) == faceId &&
-                memory.U64(root) == memory.Base + 0x53509B0 && memory.U64(root + 0x20) == rootId;
+            return memory.U64(face) == memory.Base + memory.Layout.SceneFace && memory.U64(face + 0x20) == faceId &&
+                memory.U64(root) == memory.Base + memory.Layout.RootWindow && memory.U64(root + 0x20) == rootId;
         }
     }
 
@@ -393,11 +402,12 @@ namespace GT7GarageStudio
                     try
                     {
                         Dictionary<string, object> data = new JavaScriptSerializer().Deserialize<Dictionary<string, object>>(File.ReadAllText(cache));
-                        if (data.ContainsKey("component")) candidates.Add(ParseAddress(Convert.ToString(data["component"])));
+                        if (data.ContainsKey("component") && data.ContainsKey("game_sha256") &&
+                            String.Equals(Convert.ToString(data["game_sha256"]),memory.ActualHash,StringComparison.OrdinalIgnoreCase)) candidates.Add(ParseAddress(Convert.ToString(data["component"])));
                     }
                     catch { }
                 }
-                candidates.Add(0xE419D8F6A0UL); candidates.Add(0x17216F6A0UL);
+                if(!memory.Layout.Is20) { candidates.Add(0xE419D8F6A0UL); candidates.Add(0x17216F6A0UL); }
                 Bindings binding = null; GaragePresence presence = null; bool activityKnown = false;
                 foreach (ulong candidate in candidates.Distinct())
                 {
@@ -427,20 +437,20 @@ namespace GT7GarageStudio
             result = null;
             try
             {
-                if (memory.U64(component) != memory.Base + 0x5414A70) return false;
+                if (memory.U64(component) != memory.Base + memory.Layout.CarComponent) return false;
                 Bindings b = new Bindings(); b.Component = component; b.Owner = memory.U64(component + 8);
                 b.Stage = memory.U64(b.Owner + 0x48);
-                if (memory.U64(b.Stage) != memory.Base + 0x5419688) return false;
+                if (memory.U64(b.Stage) != memory.Base + memory.Layout.Stage) return false;
                 b.Impl = memory.U64(b.Stage + 8); b.Camera = memory.U64(b.Impl + 0x198);
-                if (memory.U64(b.Camera) != (expectedCameraVtable == 0 ? memory.Base + 0x54141E0 : expectedCameraVtable)) return false;
+                if (memory.U64(b.Camera) != (expectedCameraVtable == 0 ? memory.Base + memory.Layout.Camera : expectedCameraVtable)) return false;
                 b.Car = memory.U64(component + 0x20); b.State = memory.U64(b.Car + 0x2228);
                 if (b.State == 0 || ((memory.U32(b.State + 0x1258) & 0x1C000) >> 14) > 4) return false;
                 b.Render = memory.U64(b.Car + 0x60); b.Parameters = memory.U64(b.Render + 0x138);
-                float scale = memory.F32(b.Parameters + 0x4DE0);
+                float scale = memory.F32(b.Parameters + memory.Layout.LampScale);
                 float fov = memory.F32(b.Camera + 0x28);
                 Vec3 p = memory.V3(b.Camera + 0x38), t = memory.V3(b.Camera + 0x44), up = memory.V3(b.Camera + 0x50);
                 if (!Vec3.Finite(fov) || fov <= .1f || fov >= 179.8f || !p.Sane || !t.Sane || !up.Sane || up.Length <= .0001f || (t - p).Length < .0001f || !Vec3.Finite(scale) || scale < 0 || scale > 100) return false;
-                ulong settings = memory.U64(memory.Base + 0x5916D40); b.Exposure = settings + 0x10C;
+                ulong settings = memory.U64(memory.Base + memory.Layout.ExposureSettings); b.Exposure = settings + 0x10C;
                 float exposure = memory.F32(b.Exposure);
                 if (settings == 0 || !Vec3.Finite(exposure) || exposure < -20 || exposure > 20) return false;
                 result = b; return true;
@@ -452,7 +462,7 @@ namespace GT7GarageStudio
         {
             presence = null; activityKnown = false;
             const int chunk = 8 * 1024 * 1024;
-            byte[] buffer = new byte[chunk]; ulong cursor = 0, scanned = 0, needle = memory.Base + 0x5414A70;
+            byte[] buffer = new byte[chunk]; ulong cursor = 0, scanned = 0, needle = memory.Base + memory.Layout.CarComponent;
             Stopwatch report = Stopwatch.StartNew();
             progress.Report("正在定位车库场景（只读）…");
             while (cursor < 0x00007FFFFFFF0000UL)
@@ -521,7 +531,7 @@ namespace GT7GarageStudio
             if (disposed) return false;
             try
             {
-                ulong expected = Memory.Base + 0x54141E0;
+                ulong expected = Memory.Base + Memory.Layout.Camera;
                 if (cameraOwner != null)
                 {
                     if (cameraOwner.Pid != Memory.Pid || cameraOwner.SourceAddress != Binding.Camera) return false;
@@ -547,9 +557,9 @@ namespace GT7GarageStudio
                 // Ignore only the camera's virtual-table fields here. This is used
                 // to distinguish a released scene from a recoverable ownership error;
                 // it never authorizes writes to an invalid scene.
-                return Memory.U64(Binding.Component) == Memory.Base + 0x5414A70 &&
+                return Memory.U64(Binding.Component) == Memory.Base + Memory.Layout.CarComponent &&
                     Memory.U64(Binding.Component + 8) == Binding.Owner && Memory.U64(Binding.Component + 0x20) == Binding.Car &&
-                    Memory.U64(Binding.Owner + 0x48) == Binding.Stage && Memory.U64(Binding.Stage) == Memory.Base + 0x5419688 &&
+                    Memory.U64(Binding.Owner + 0x48) == Binding.Stage && Memory.U64(Binding.Stage) == Memory.Base + Memory.Layout.Stage &&
                     Memory.U64(Binding.Stage + 8) == Binding.Impl && (!requireCamera || Memory.U64(Binding.Impl + 0x198) == Binding.Camera) &&
                     Memory.U64(Binding.Car + 0x2228) == Binding.State && Memory.U64(Binding.Car + 0x60) == Binding.Render &&
                     Memory.U64(Binding.Render + 0x138) == Binding.Parameters;
@@ -606,12 +616,12 @@ namespace GT7GarageStudio
         {
             get
             {
-                short position = BitConverter.ToInt16(Memory.Read(Binding.Car + 0x7D48, 2), 0);
+                short position = BitConverter.ToInt16(Memory.Read(Binding.Car + Memory.Layout.Rank, 2), 0);
                 return position < 0 ? 0 : position + 1;
             }
         }
         internal bool TailOn { get { return (Memory.U32(Binding.Impl + 0x175C) & 0x40) != 0; } }
-        internal float LightScale { get { return Memory.F32(Binding.Parameters + 0x4DE0); } }
+        internal float LightScale { get { return Memory.F32(Binding.Parameters + Memory.Layout.LampScale); } }
         internal void SetActiveWingDeployment(float deployment)
         {
             if (!Vec3.Finite(deployment) || deployment < 0 || deployment > 1)
@@ -630,7 +640,7 @@ namespace GT7GarageStudio
             if (!Feature.active_aero) throw new InvalidOperationException("可动空气部件接口尚未启用。");
             Guard();
             const string scope = "aero";
-            ulong first = Binding.State + 0x184, flag = Binding.Car + 0x6C51;
+            ulong first = Binding.State + 0x184, flag = Binding.Car + Memory.Layout.MainOverride;
             // Native setCarActiveWing (21D3C40) accepts index0..6 and writes
             // exactly one float at184+4*index; override is6C50 bit8. Its seven
             // inputs are shared by the model's wing/wing1..wing6 expressions.
@@ -662,7 +672,7 @@ namespace GT7GarageStudio
         {
             Guard(); if (!Feature.headlamps || mode < 0 || mode > 4) throw new InvalidOperationException("头灯控制尚未启用。");
             SetMask32("head", Binding.State + 0x1258, 0x1C000, (uint)mode << 14);
-            SetMask8("head", Binding.Car + 0x6C51, 0x40, 0x40);
+            SetMask8("head", Binding.Car + Memory.Layout.MainOverride, 0x40, 0x40);
         }
         // Compatibility for older panel callers. Native vehicle animation keeps
         // running while only the camera's CAM sequence is paused.
@@ -672,19 +682,19 @@ namespace GT7GarageStudio
         {
             Guard(); if (!Feature.turn_signals || mode < 0 || mode > 3) throw new InvalidOperationException("转向灯控制尚未启用。");
             SetMask32("turn", Binding.State + 0x1258, 0x160000, mode == 3 ? 0x100000U : (uint)mode << 17);
-            SetMask8("turn", Binding.Car + 0x6C55, 0x14, 0x14);
+            SetMask8("turn", Binding.Car + Memory.Layout.SignalOverride, 0x14, 0x14);
         }
         internal void SetFrontFog(bool on)
         {
             Guard(); if (!Feature.front_fog) throw new InvalidOperationException("前雾灯尚未完成画面验证。");
             SetMask32("front_fog", Binding.State + 0x1258, 0x200000, on ? 0x200000U : 0U);
-            SetMask8("front_fog", Binding.Car + 0x6C55, 0x20, on ? (byte)0x20 : (byte)0);
+            SetMask8("front_fog", Binding.Car + Memory.Layout.SignalOverride, 0x20, on ? (byte)0x20 : (byte)0);
         }
         internal void SetRearFog(bool on)
         {
             Guard(); if (!Feature.rear_fog) throw new InvalidOperationException("后雾灯／赛车雨灯尚未完成画面验证。");
             SetMask32("rear_fog", Binding.State + 0x1258, 0x400000, on ? 0x400000U : 0U);
-            SetMask8("rear_fog", Binding.Car + 0x6C55, 0x40, on ? (byte)0x40 : (byte)0);
+            SetMask8("rear_fog", Binding.Car + Memory.Layout.SignalOverride, 0x40, on ? (byte)0x40 : (byte)0);
         }
         internal void SetFlashLight(bool on)
         {
@@ -692,7 +702,7 @@ namespace GT7GarageStudio
             // Native setCarLampMode("signallamp") owns state bit 57 and
             // override bit 49. This is independent of hazard and siren audio.
             SetMask32("flash", Binding.State + 0x1258, 0x02000000, on ? 0x02000000U : 0U);
-            SetMask8("flash", Binding.Car + 0x6C56, 0x02, 0x02);
+            SetMask8("flash", Binding.Car + Memory.Layout.FlashOverride, 0x02, 0x02);
         }
         internal void SetSpecialLight(bool on)
         {
@@ -711,7 +721,7 @@ namespace GT7GarageStudio
             // Native setCarDummyRank / CarUpdate use a signed 16-bit,
             // zero-based render-only rank override. A negative word releases
             // the override; it does not promise to extinguish the position lamp.
-            SetWord("rank", Binding.Car + 0x7D48, position == 0 ? (ushort)0xFFFF : (ushort)(position - 1));
+            SetWord("rank", Binding.Car + Memory.Layout.Rank, position == 0 ? (ushort)0xFFFF : (ushort)(position - 1));
         }
         internal string RestoreLights()
         {
@@ -723,14 +733,14 @@ namespace GT7GarageStudio
             }
             return String.Join("；", warnings.ToArray());
         }
-        internal void SetScale(float value) { Guard(); if (!Feature.light_scale || value < 0 || value > 5) throw new InvalidOperationException("车灯强度控制尚未启用。"); SetFloat("scale", Binding.Parameters + 0x4DE0, value); }
+        internal void SetScale(float value) { Guard(); if (!Feature.light_scale || value < 0 || value > 5) throw new InvalidOperationException("车灯强度控制尚未启用。"); SetFloat("scale", Binding.Parameters + Memory.Layout.LampScale, value); }
         internal void SetBrakeLight(bool on)
         {
             Guard(); if (!Feature.brake_lights) throw new InvalidOperationException("刹车灯控制尚未启用。");
             // ICarStatus.tailLamp_ is a float at +0x64. The actual brakeInput_
             // is +0x68 and is deliberately never changed by this light control.
             SetFloat("brake", Binding.State + 0x64, on ? 1f : 0f);
-            SetMask8("brake", Binding.Car + 0x6C51, 0x80, 0x80);
+            SetMask8("brake", Binding.Car + Memory.Layout.MainOverride, 0x80, 0x80);
         }
         internal void SetReverseLight(bool on)
         {
@@ -740,7 +750,7 @@ namespace GT7GarageStudio
             SetMask32("reverse", Binding.State + 0x1254, 0xF0, on ? 0U : 0x10U);
             // Keep the owned override for either explicit on/off; restoration
             // returns the original gear nibble and original override bit.
-            SetMask8("reverse", Binding.Car + 0x6C52, 0x10, 0x10);
+            SetMask8("reverse", Binding.Car + Memory.Layout.GearOverride, 0x10, 0x10);
         }
         internal void SetPlaybackRate(float rate)
         {
@@ -767,7 +777,7 @@ namespace GT7GarageStudio
         private CameraTimelineToken ReadCameraTimelineToken()
         {
             ulong scheduler = Memory.U64(Binding.Impl + 0xC38);
-            if (!TimelinePointer(scheduler) || Memory.U64(scheduler) != Memory.Base + 0x54DA8C8)
+            if (!TimelinePointer(scheduler) || Memory.U64(scheduler) != Memory.Base + Memory.Layout.Scheduler)
                 throw new InvalidOperationException("车库相机时间轴调度器校验失败。");
             ulong array = Memory.U64(scheduler + 0xE0);
             ushort count = (ushort)(BitConverter.ToUInt16(Memory.Read(scheduler + 0xE8, 2), 0) & 0x7FFF);
@@ -804,10 +814,10 @@ namespace GT7GarageStudio
         }
         private CarYawToken ReadCarYawComponentToken()
         {
-            if (Memory.U64(Binding.Component) != Memory.Base + 0x5414A70 ||
+            if (Memory.U64(Binding.Component) != Memory.Base + Memory.Layout.CarComponent ||
                 Memory.U64(Binding.Component + 8) != Binding.Owner || Memory.U64(Binding.Component + 0x20) != Binding.Car ||
-                Memory.U64(Binding.Owner) != Memory.Base + 0x5417AB0 || Memory.U64(Binding.Owner + 0x48) != Binding.Stage ||
-                Memory.U64(Binding.Stage) != Memory.Base + 0x5419688 || Memory.U64(Binding.Stage + 8) != Binding.Impl)
+                Memory.U64(Binding.Owner) != Memory.Base + Memory.Layout.CarEntity || Memory.U64(Binding.Owner + 0x48) != Binding.Stage ||
+                Memory.U64(Binding.Stage) != Memory.Base + Memory.Layout.Stage || Memory.U64(Binding.Stage + 8) != Binding.Impl)
                 throw new InvalidOperationException("展车姿态所属车辆或场景已改变。");
             // This is the same tag-4 component lookup used by the native
             // setRotationVelocityY API. The tag-15 component is unrelated.
@@ -819,7 +829,7 @@ namespace GT7GarageStudio
                     Memory.U64(node + 8) != Binding.Owner)
                     throw new InvalidOperationException("展车姿态组件链校验失败。");
                 bool tag = (Memory.U8(node + 0x18) & 0xFE) == 4;
-                bool type = Memory.U64(node) == Memory.Base + 0x5415660;
+                bool type = Memory.U64(node) == Memory.Base + Memory.Layout.Posture;
                 if (tag || type)
                 {
                     if (!tag || !type || posture != 0)
@@ -849,7 +859,7 @@ namespace GT7GarageStudio
                     TimelineName(BitConverter.ToUInt64(records, at + 0x50)) != "car0") continue;
                 if (handler != 0) throw new InvalidOperationException("检测到多个 CAR/car0 展车时间轴，已拒绝暂停。");
                 handler = BitConverter.ToUInt64(records, at + 0x10);
-                if (!TimelinePointer(handler) || Memory.U64(handler) != Memory.Base + 0x541AC00 ||
+                if (!TimelinePointer(handler) || Memory.U64(handler) != Memory.Base + Memory.Layout.EventQueue ||
                     Memory.U64(handler + 8) != Binding.Stage || Memory.U64(handler + 0x10) != Binding.Owner)
                     throw new InvalidOperationException("展车时间轴与当前车辆不匹配。");
             }
@@ -939,14 +949,14 @@ namespace GT7GarageStudio
                         errors.Add("车库界面实例已替换，跳过旧场景修改"); changes.RemoveAt(i); continue;
                     }
                     bool valid;
-                    if (change.Scope == "exposure") valid = Memory.U64(Memory.Base + 0x5916D40) + 0x10C == change.Address;
+                    if (change.Scope == "exposure") valid = Memory.U64(Memory.Base + Memory.Layout.ExposureSettings) + 0x10C == change.Address;
                     else if (change.Scope == "playback" || (change.Scope == "camera_timeline" && change.Kind == "u32"))
                     {
                         // Camera replacement must not prevent releasing a held
                         // timeline. Read failures retain the mutation for retry;
                         // only an explicitly changed Stage/Impl skips the address.
                         ulong offset = change.Scope == "playback" ? 0xD80UL : 0x175CUL;
-                        valid = Memory.U64(Binding.Stage) == Memory.Base + 0x5419688 &&
+                        valid = Memory.U64(Binding.Stage) == Memory.Base + Memory.Layout.Stage &&
                             Memory.U64(Binding.Stage + 8) == Binding.Impl && change.Address == Binding.Impl + offset;
                     }
                     else if (change.Kind == "caryaw")

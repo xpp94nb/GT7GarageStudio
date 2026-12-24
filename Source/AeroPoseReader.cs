@@ -60,9 +60,9 @@ namespace GT7GarageStudio
             ProcessMemory memory = backend.Memory;
             Identity value = new Identity { Component = binding.Component, Owner = binding.Owner, Stage = binding.Stage,
                 Impl = binding.Impl, Car = binding.Car, State = binding.State, Render = binding.Render, Parameters = binding.Parameters };
-            if (memory.U64(value.Component) != memory.Base + 0x5414A70 || memory.U64(value.Component + 8) != value.Owner ||
+            if (memory.U64(value.Component) != memory.Base + memory.Layout.CarComponent || memory.U64(value.Component + 8) != value.Owner ||
                 memory.U64(value.Component + 0x20) != value.Car || memory.U64(value.Owner + 0x48) != value.Stage ||
-                memory.U64(value.Stage) != memory.Base + 0x5419688 || memory.U64(value.Stage + 8) != value.Impl ||
+                memory.U64(value.Stage) != memory.Base + memory.Layout.Stage || memory.U64(value.Stage + 8) != value.Impl ||
                 memory.U64(value.Car + 0x2228) != value.State || memory.U64(value.Car + 0x60) != value.Render ||
                 memory.U64(value.Render + 0x138) != value.Parameters)
                 throw new IOException("当前车辆与渲染器归属尚未确认。");
@@ -71,9 +71,9 @@ namespace GT7GarageStudio
             // embedded status at Car+43A0, from descriptor Car+A0. Native
             // update 20C1B78 passes that same object to this car's renderer.
             value.Status = Pointer(memory.U64(value.Parameters + 0x698));
-            if (value.Status != value.Car + 0x43A0 || memory.U64(value.Status) != memory.Base + 0x544E548 ||
-                memory.U64(memory.Base + 0x544E548 + 0x1E0) != memory.Base + 0x252B7F0 ||
-                memory.U64(memory.Base + 0x544E548 + 0x1E8) != memory.Base + 0x252B820)
+            if (value.Status != value.Car + 0x43A0 || memory.U64(value.Status) != memory.Base + memory.Layout.CarStatus ||
+                memory.U64(memory.Base + memory.Layout.CarStatus + memory.Layout.WingSlot) != memory.Base + memory.Layout.WingReader ||
+                memory.U64(memory.Base + memory.Layout.CarStatus + memory.Layout.WingSlotNext) != memory.Base + memory.Layout.WingReaderNext)
                 throw new IOException("当前动画状态不是此车辆的已识别渲染接口。");
             value.Header = memory.Read(value.Status, 0x38);
             value.Descriptor = memory.Read(value.Car + 0xA0, 24);

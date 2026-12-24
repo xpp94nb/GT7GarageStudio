@@ -282,7 +282,7 @@ namespace GT7GarageStudio
                 !path.EndsWith(".evs", StringComparison.OrdinalIgnoreCase) || path.IndexOf('\0') >= 0)
                 throw new InvalidOperationException("自动镜头延时仅支持车库展示场景。");
             ulong normal = memory.U64(binding.Impl + 0x30);
-            if (!PointerValid(normal) || memory.U64(normal) != memory.Base + 0x5417E58 ||
+            if (!PointerValid(normal) || memory.U64(normal) != memory.Base + memory.Layout.NormalCamera ||
                 memory.U64(normal + 0x48) != binding.Stage || memory.U64(normal + 0x160) != binding.Camera ||
                 memory.U64(binding.Camera + 8) != normal)
                 throw new InvalidOperationException("原生车库镜头链接已改变，请重新连接。");

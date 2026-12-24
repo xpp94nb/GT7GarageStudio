@@ -1,5 +1,5 @@
 {
-  "version": "3.0.2",
+  "version": "3.0.3",
   "exposure": true,
   "freecam": true,
   "headlamps": true,
@@ -32,5 +32,5 @@
   "equipment_skip_note": "确认未配备的倒车/前雾灯/雨灯/闪灯跳过。特殊光照没有可靠独立配备字段，未知保留尝试档。",
   "cursor_shield_note": "全窗口鼠标屏蔽层已移除，不拦截点击、不暗化画面，不修改系统鼠标资源。",
   "binary_version_allowlist": false,
-  "binary_identity_note": "已取消1.2.2固定文件哈希限制，按实际车库/相机接口识别；文件哈希仅用于绑定与恢复记录。1.3尚未实测，接口地址或结构变化仍需适配。"
+  "binary_identity_note": "已取消1.2.2固定文件哈希限制，按实际车库/相机接口识别；文件哈希仅用于绑定与恢复记录。已在 TUBERGT 2.0 验证车库自动连接。1.3尚未实测，接口地址或结构变化仍需适配。"
 }

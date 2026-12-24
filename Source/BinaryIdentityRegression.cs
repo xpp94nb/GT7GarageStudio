@@ -18,7 +18,7 @@ internal static class BinaryIdentityRegression
         Directory.CreateDirectory(Work);
         try
         {
-            NormalizePaths();RecoveryIdentity();ExecutableValidation();FileRecoveryIdentity();
+            NormalizePaths();RecoveryIdentity();ExecutableValidation();FileRecoveryIdentity();CameraLayouts();
             if(args.Length==1)VerifyMovedBinary(args[0]);
             else if(args.Length==0)Log("SKIP optional real-binary relocation: provide one existing AMD64 PE32+ GT7.exe path to verify a single copied file.");
             else throw new ArgumentException("Expected zero arguments or one existing GT7.exe path.");
@@ -26,6 +26,38 @@ internal static class BinaryIdentityRegression
         }
         catch(Exception error){Log("FAIL "+error);return 1;}
         finally{File.WriteAllLines(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"binary-identity-regression-results.txt"),Report.ToArray());}
+    }
+    private static void CameraLayouts()
+    {
+        const ulong image = 0x140000000;
+        foreach (bool second in new bool[] { false, true })
+        {
+            ulong primary = image + (second ? 0x580F3C0UL : 0x54141E0UL);
+            ulong secondary = image + (second ? 0x580F470UL : 0x5414290UL);
+            Dictionary<ulong, ulong> sample = new Dictionary<ulong, ulong> {
+                { primary - 16, 0 }, { secondary - 16, unchecked((ulong)-32L) },
+                { primary + 0x68, image + (second ? 0x1E9F390UL : 0x20B0080UL) },
+                { secondary + 0x10, image + (second ? 0x24D2530UL : 0x27782E0UL) },
+                { secondary + 0x18, image + (second ? 0x1E9F5F0UL : 0x20B02E0UL) }
+            };
+            Func<ulong, ulong> read = delegate(ulong at) {
+                ulong value;
+                if (!sample.TryGetValue(at, out value)) throw new IOException();
+                return value;
+            };
+            GarageLayout profile = GarageLayout.Detect(image, read);
+            Check(profile.Is20 == second && profile.SameTables(image, primary, secondary), "select complete camera profile, 2.0=" + second);
+            Check(!new GarageLayout(!second).SameTables(image, primary, secondary), "reject cross-version recovery tables");
+            Check(profile.WidgetId(profile.SceneFace) == 0x512B468 && profile.WidgetId(profile.RootWindow) == 0x53509B0,
+                "scene and root widgets use the matched camera layout");
+            if (second) Check(profile.WidgetId(0x512B468) == 0 && profile.VisibilityFlags == 0x240, "2.0 rejects legacy scene widget and uses new visibility field");
+            foreach (ulong at in new List<ulong>(sample.Keys))
+            {
+                sample[at] ^= 8;
+                Reject(delegate { GarageLayout.Detect(image, read); }, "reject incomplete or mixed camera profile");
+                sample[at] ^= 8;
+            }
+        }
     }
     private static void NormalizePaths()
     {
